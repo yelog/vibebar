@@ -203,13 +203,7 @@ public struct CodexSessionDetector: AgentDetector {
         context: DetectorSupport.DetectionContext
     ) async -> (all: [ProcessCandidate], byThreadID: [String: ProcessCandidate], byCwd: [String: [ProcessCandidate]]) {
         let rawCandidates = context.processes.filter { entry in
-            let loweredCommand = entry.commandName
-            let loweredArgs = entry.args.lowercased()
-            return loweredCommand == "codex" ||
-                loweredArgs.contains(" codex") ||
-                loweredArgs.contains("/codex") ||
-                loweredArgs.contains("gpt-5-codex") ||
-                loweredArgs.contains("codex ")
+            Self.isCodexAgentProcess(entry)
         }
 
         let cwds = await cwdProvider(rawCandidates.map(\.pid))
@@ -252,6 +246,25 @@ public struct CodexSessionDetector: AgentDetector {
         }
 
         return (candidates, byThreadID, byCwd)
+    }
+
+    static func isCodexAgentProcess(_ entry: DetectorSupport.ProcEntry) -> Bool {
+        if entry.commandName == "codex" {
+            return true
+        }
+
+        let loweredArgs = entry.args.lowercased()
+        if loweredArgs.contains("crashpad") ||
+            loweredArgs.contains("browser_crashpad_handler") ||
+            loweredArgs.contains("codex framework") {
+            return false
+        }
+
+        let tokens = entry.args
+            .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+            .prefix(4)
+            .map { DetectorSupport.pathBasename(String($0)).lowercased() }
+        return tokens.contains("codex")
     }
 
     private func assignedProcessCandidates(

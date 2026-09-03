@@ -43,4 +43,15 @@ struct DetectorSupportProcessTests {
         )
         #expect(String(data: output ?? Data(), encoding: .utf8) == "out")
     }
+
+    @Test func repeatedShortCommandsAlwaysReturnOutput() {
+        for _ in 0..<20 {
+            let output = DetectorSupport.runProcessOutput(
+                executablePath: "/bin/sh",
+                arguments: ["-c", "printf ok"],
+                timeout: 1
+            )
+            #expect(String(data: output ?? Data(), encoding: .utf8) == "ok")
+        }
+    }
 }

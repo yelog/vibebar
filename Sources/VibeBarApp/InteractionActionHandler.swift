@@ -15,6 +15,15 @@ actor InteractionActionHandler {
         decision: InteractionDecision,
         sessionPID: Int32?
     ) async -> Bool {
+        guard AgentCapabilityResolver.canReply(to: interaction) else {
+            AgentStatusDiagnostics.shared.record(.capabilityDisabled)
+            return false
+        }
+
+        if interaction.transportContext["source"] == "codex-app-server" {
+            return await ManagedAgentController.shared.resolve(interaction, decision: decision)
+        }
+
         if OpenCodeLegacyPermissionBridge.canDirectlyReply(interaction) {
             let submitted = await OpenCodeLegacyPermissionBridge.submitDecision(
                 interaction: interaction,

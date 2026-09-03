@@ -26,15 +26,19 @@ enum SessionDisplayFormatter {
         for session: SessionSnapshot,
         context: SessionRowPresentationContext
     ) -> String? {
+        if session.statusConfidence == .unknown {
+            return L10n.shared.string(.stateUnknownDetail)
+        }
+
         if let runningSummary = runningSummaryText(for: session) {
-            return runningSummary
+            return annotated(runningSummary, for: session)
         }
 
         guard context != .projectGroup else {
             return nil
         }
 
-        return session.tool.displayName
+        return annotated(session.tool.displayName, for: session)
     }
 
     static func runningSummaryText(for session: SessionSnapshot) -> String? {
@@ -59,6 +63,14 @@ enum SessionDisplayFormatter {
 
     static func supplementalLastUserMessageText(for session: SessionSnapshot) -> String? {
         return normalized(session.lastUserMessage)
+    }
+
+    private static func annotated(_ text: String, for session: SessionSnapshot) -> String {
+        guard session.statusConfidence == .inferred,
+              session.statusEvidence == .transcriptActivity else {
+            return text
+        }
+        return "\(text) · \(L10n.shared.string(.stateInferredSuffix))"
     }
 
     static func sessionName(for session: SessionSnapshot) -> String {
@@ -154,6 +166,10 @@ enum SessionDisplayFormatter {
     }
 
     static func interactionActions(for interaction: PendingInteraction) -> [SessionInteractionAction] {
+        guard AgentCapabilityResolver.canReply(to: interaction) else {
+            return []
+        }
+
         let displayOptions = interaction.displayOptions
         if !displayOptions.isEmpty {
             return displayOptions.map { option in

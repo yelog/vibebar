@@ -50,7 +50,7 @@ public enum AgentEventReducer {
 
         switch normalizedType {
         case "afteragent", "after_agent":
-            return .awaitingInput
+            return .idle
         case "sessionstart", "session_start", "session_started", "beforeagent", "before_agent",
             "userpromptsubmit", "user_prompt_submit", "pretooluse", "pre_tool_use",
             "posttooluse", "post_tool_use":
@@ -66,15 +66,6 @@ public enum AgentEventReducer {
             break
         }
 
-        if normalizedType.contains("permission") || normalizedType.contains("await") || normalizedType.contains("prompt") || normalizedType.contains("approval") || normalizedType.contains("question") {
-            return .awaitingInput
-        }
-        if normalizedType.contains("idle") {
-            return .idle
-        }
-        if normalizedType.contains("run") || normalizedType.contains("start") || normalizedType.contains("tool") || normalizedType.contains("progress") {
-            return .running
-        }
-        return previous?.status ?? .running
+        return previous?.status ?? .unknown
     }
 }

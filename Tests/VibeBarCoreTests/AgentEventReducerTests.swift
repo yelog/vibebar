@@ -127,16 +127,16 @@ import Testing
     #expect(reduction.status == .idle)
 }
 
-@Test func piFamilyEventWithoutExplicitStatusFallsBackToGenericHeuristics() {
+@Test func unknownEventWithoutExplicitStatusDoesNotUseKeywordHeuristics() {
     let event = AgentEvent(
         source: .piExtension,
         tool: .pi,
         sessionID: "pi-sess",
-        eventType: "input"
+        eventType: "prompt_cache_updated"
     )
 
     let reduction = AgentEventReducer.reduce(event: event, previous: nil)
 
     #expect(reduction.shouldDeleteSession == false)
-    #expect(reduction.status == .running)
+    #expect(reduction.status == .unknown)
 }

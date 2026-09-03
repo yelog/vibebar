@@ -104,6 +104,45 @@ import Testing
     #expect(session.statusSince == idleSince)
 }
 
+@Test func geminiTranscriptDetectorDoesNotTreatOldUserTranscriptAsAwaitingInput() async throws {
+    let fixture = try makeGeminiFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.geminiHome) }
+
+    let cwd = "/tmp/gemini-old-user-project"
+    try fixture.writeTranscript(
+        cwd: cwd,
+        messages: """
+        [
+          {
+            "type": "user",
+            "timestamp": "2026-04-05T10:00:00Z",
+            "text": "继续处理"
+          }
+        ]
+        """
+    )
+
+    let detector = GeminiTranscriptDetector(geminiHome: fixture.geminiHome)
+    let sessions = await detector.detectSessions(
+        context: DetectorSupport.DetectionContext(processes: [
+            DetectorSupport.ProcEntry(
+                pid: 4322,
+                ppid: 1,
+                tty: nil,
+                state: "S",
+                cpu: 0,
+                elapsedSeconds: 60,
+                command: "gemini",
+                args: "gemini"
+            ),
+        ]),
+        cwdByPID: [4322: cwd],
+        now: try #require(DetectorSupport.parseISO8601("2026-04-05T10:01:00Z"))
+    )
+
+    #expect(sessions.first?.status == .idle)
+}
+
 @Test func geminiTranscriptDetectorResolvesTerminalContextFromParentChain() async throws {
     let fixture = try makeGeminiFixture()
     defer { try? FileManager.default.removeItem(at: fixture.geminiHome) }

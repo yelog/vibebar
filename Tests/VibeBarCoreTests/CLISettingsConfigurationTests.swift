@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import VibeBarCore
 
@@ -17,6 +18,58 @@ import Testing
     #expect(
         CLIToolConfiguration.availableMethods(for: .codex) == [.hook, .sessionFile, .processScan]
     )
+}
+
+@Test func managedModeDefaultsToDisabledAndDecodesLegacyConfiguration() throws {
+    let config = CLIToolConfiguration(tool: .codex)
+    #expect(config.managedModeEnabled == false)
+
+    let legacy = Data(#"{"tool":"codex","is_enabled":true,"enabled_detection_methods":["hook"],"plugin_enabled":false}"#.utf8)
+    let decoded = try JSONDecoder().decode(CLIToolConfiguration.self, from: legacy)
+    #expect(decoded.managedModeEnabled == false)
+    #expect(decoded.enabledDetectionMethods == [.hook])
+}
+
+@MainActor
+@Test func managedModeChangePostsOnlyWhenValueChanges() {
+    let manager = CLISettingsManager.shared
+    let notifications = LockedCounter()
+    let observer = NotificationCenter.default.addObserver(
+        forName: .cliManagedModeChanged,
+        object: nil,
+        queue: nil
+    ) { notification in
+        if (notification.userInfo?["tool"] as? ToolKind) == .codex {
+            notifications.increment()
+        }
+    }
+    defer {
+        NotificationCenter.default.removeObserver(observer)
+        manager.setManagedModeEnabled(.codex, enabled: false)
+    }
+
+    manager.setManagedModeEnabled(.codex, enabled: false)
+    manager.setManagedModeEnabled(.codex, enabled: true)
+    manager.setManagedModeEnabled(.codex, enabled: true)
+
+    #expect(notifications.value == 1)
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
 }
 
 @Test func piDefaultDetectionMethodsUsePluginThenProcessScan() {

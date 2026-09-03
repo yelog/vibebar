@@ -91,6 +91,90 @@ private func makeStructuredQuestionInteraction() -> PendingInteraction {
     #expect(decoded.statusSince == Date(timeIntervalSince1970: 1_700_000_040))
 }
 
+@Test func sessionSnapshotCodablePreservesStatusEvidence() throws {
+    let original = SessionSnapshot(
+        id: "evidence-session",
+        tool: .opencode,
+        pid: 1,
+        status: .idle,
+        source: .sessionFile,
+        statusConfidence: .reliable,
+        statusEvidence: .providerProtocol,
+        startedAt: Date(timeIntervalSince1970: 100),
+        updatedAt: Date(timeIntervalSince1970: 200),
+        command: ["opencode"]
+    )
+
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let data = try encoder.encode(original)
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let decoded = try decoder.decode(SessionSnapshot.self, from: data)
+
+    #expect(decoded.statusConfidence == .reliable)
+    #expect(decoded.statusEvidence == .providerProtocol)
+}
+
+@Test func sessionSnapshotCodablePreservesCapabilities() throws {
+    let original = SessionSnapshot(
+        id: "capability-session",
+        tool: .opencode,
+        pid: 2,
+        status: .running,
+        source: .plugin,
+        capabilities: [.realtimeStatus, .questionReply],
+        startedAt: Date(timeIntervalSince1970: 100),
+        updatedAt: Date(timeIntervalSince1970: 200),
+        command: ["opencode"]
+    )
+
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let data = try encoder.encode(original)
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let decoded = try decoder.decode(SessionSnapshot.self, from: data)
+
+    #expect(decoded.capabilities == original.capabilities)
+}
+
+@Test func sessionSnapshotDecodesLegacyPayloadWithoutStatusEvidence() throws {
+    let payload = """
+    {
+      "id": "legacy-session",
+      "tool": "claude-code",
+      "pid": 9,
+      "parentPID": null,
+      "status": "idle",
+      "source": "process_scan",
+      "startedAt": "2023-11-14T22:13:20Z",
+      "updatedAt": "2023-11-14T22:13:30Z",
+      "statusSince": null,
+      "idleSince": null,
+      "lastOutputAt": null,
+      "lastInputAt": null,
+      "cwd": "/tmp/project",
+      "command": ["claude"],
+      "notes": null,
+      "title": null,
+      "titleSource": null,
+      "currentTask": null,
+      "lastUserMessage": null,
+      "runningSummary": null,
+      "pendingInteractionID": null,
+      "terminalContext": null
+    }
+    """
+
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let decoded = try decoder.decode(SessionSnapshot.self, from: Data(payload.utf8))
+
+    #expect(decoded.statusConfidence == .unknown)
+    #expect(decoded.statusEvidence == .processLiveness)
+}
+
 @Test func sessionSnapshotCurrentStatusSinceFallsBackToStateSpecificAnchor() {
     let explicit = SessionSnapshot(
         id: "running-explicit",

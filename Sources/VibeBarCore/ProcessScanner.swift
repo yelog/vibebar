@@ -1,7 +1,7 @@
 import Foundation
 
-/// Fallback detector using ps command
-/// Detects all supported tools but with limited state accuracy (CPU-based)
+/// Fallback detector using ps command.
+/// Detects supported tools and process liveness, but cannot determine activity state.
 public struct ProcessScanner: AgentDetector {
     /// Tools to scan for. If nil, scans for all tools.
     private let allowedTools: Set<ToolKind>?
@@ -65,7 +65,6 @@ public struct ProcessScanner: AgentDetector {
         sessions.reserveCapacity(candidates.count)
 
         for candidate in candidates {
-            let state: ToolActivityState = candidate.process.cpu >= 0.5 ? .running : .idle
             let startedAt = now.addingTimeInterval(-TimeInterval(candidate.process.elapsedSeconds))
             let originHint: SessionOriginKind? = candidate.tool == .codex ? nil : .cli
             let terminalContext = await TerminalContextResolver.resolve(
@@ -80,7 +79,7 @@ public struct ProcessScanner: AgentDetector {
                     tool: candidate.tool,
                     pid: candidate.process.pid,
                     parentPID: candidate.process.ppid,
-                    status: state,
+                    status: .unknown,
                     source: .processScan,
                     startedAt: startedAt,
                     updatedAt: now,

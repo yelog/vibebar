@@ -150,6 +150,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case stateAwaitingInput
     case stateUnknown
     case stateStopped
+    case stateInferredSuffix
+    case stateUnknownDetail
 
     // Sessions / Menu
     case sessionTitle
@@ -188,6 +190,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case cliWrapperCommand
     case cliResetToDefaults
     case cliNoDetectionMethods
+    case cliManagedMode
+    case cliManagedModeDesc
 
     // Detection Methods
     case detectionMethodHttpAPI
@@ -873,6 +877,21 @@ public enum L10nStrings {
         ],
         .stateStopped: [
             .zh: "未启动", .en: "Stopped", .ja: "停止", .ko: "정지",
+        ],
+        .cliManagedMode: [
+            .zh: "VibeBar 托管模式", .en: "VibeBar Managed Mode", .ja: "VibeBar 管理モード", .ko: "VibeBar 관리 모드",
+        ],
+        .cliManagedModeDesc: [
+            .zh: "仅对由 VibeBar 启动的 Codex app-server 会话生效，不会接管已有终端会话。",
+            .en: "Only applies to Codex app-server sessions launched by VibeBar; existing terminal sessions are not taken over.",
+            .ja: "VibeBar が起動した Codex app-server セッションのみ対象です。既存のターミナルは制御しません。",
+            .ko: "VibeBar가 시작한 Codex app-server 세션에만 적용되며 기존 터미널 세션은 제어하지 않습니다.",
+        ],
+        .stateInferredSuffix: [
+            .zh: "推断", .en: "Inferred", .ja: "推定", .ko: "추정",
+        ],
+        .stateUnknownDetail: [
+            .zh: "状态未知", .en: "Status unknown", .ja: "状態不明", .ko: "상태 알 수 없음",
         ],
 
         // MARK: Sessions / Menu

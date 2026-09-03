@@ -108,6 +108,29 @@ import Testing
     #expect(sessions.contains { $0.id == "ps-202" })
 }
 
+@Test func processScanDoesNotInferActivityFromCpu() async {
+    let scanner = ProcessScanner(allowedTools: [.claudeCode])
+    let sessions = await scanner.scan(
+        now: Date(timeIntervalSince1970: 1_700_000_000),
+        context: DetectorSupport.DetectionContext(processes: [
+            DetectorSupport.ProcEntry(
+                pid: 701,
+                ppid: 1,
+                tty: nil,
+                state: "R",
+                cpu: 12.0,
+                elapsedSeconds: 10,
+                command: "claude",
+                args: "claude"
+            ),
+        ])
+    )
+
+    #expect(sessions.count == 1)
+    #expect(sessions.first?.status == .unknown)
+    #expect(sessions.first?.source == .processScan)
+}
+
 @Test func mergeGroupRetainsTerminalContextFromLowerPriorityCandidate() {
     let detector = CompositeSessionDetector()
     let httpSession = SessionSnapshot(
@@ -149,6 +172,127 @@ import Testing
     #expect(merged?.currentTask == "查看 Redis 连接问题")
     #expect(merged?.terminalContext?.clientKind == .kitty)
     #expect(merged?.terminalContext?.bundleIdentifier == "net.kovidgoyal.kitty")
+}
+
+@Test func mergeGroupKeepsPluginStatusOverTranscriptFallback() {
+    let detector = CompositeSessionDetector()
+    let pluginSession = SessionSnapshot(
+        id: "plugin-claude-plugin-session",
+        tool: .claudeCode,
+        pid: 500,
+        status: .running,
+        source: .plugin,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_100),
+        statusSince: Date(timeIntervalSince1970: 1_700_000_100),
+        cwd: "/Users/test/project",
+        command: ["claude"],
+        currentTask: "正在执行工具"
+    )
+    let transcriptSession = SessionSnapshot(
+        id: "claude-transcript-500",
+        tool: .claudeCode,
+        pid: 500,
+        status: .idle,
+        source: .transcriptFile,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_200),
+        statusSince: Date(timeIntervalSince1970: 1_700_000_200),
+        idleSince: Date(timeIntervalSince1970: 1_700_000_200),
+        cwd: "/Users/test/project",
+        command: ["claude"],
+        title: "补充标题"
+    )
+
+    let merged = detector.mergeGroup([pluginSession, transcriptSession])
+
+    #expect(merged?.status == .running)
+    #expect(merged?.statusSince == pluginSession.statusSince)
+    #expect(merged?.idleSince == nil)
+    #expect(merged?.currentTask == "正在执行工具")
+    #expect(merged?.title == "补充标题")
+}
+
+@Test func mergeGroupKeepsPluginAwaitingStatusOverUnknownProcessFallback() {
+    let detector = CompositeSessionDetector()
+    let pluginSession = SessionSnapshot(
+        id: "plugin-opencode-plugin-session",
+        tool: .opencode,
+        pid: 501,
+        status: .awaitingInput,
+        source: .plugin,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_100),
+        statusSince: Date(timeIntervalSince1970: 1_700_000_100),
+        cwd: "/Users/test/project",
+        command: ["opencode"],
+        pendingInteractionID: "interaction-1"
+    )
+    let processSession = SessionSnapshot(
+        id: "ps-501",
+        tool: .opencode,
+        pid: 501,
+        status: .unknown,
+        source: .processScan,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_200),
+        cwd: "/Users/test/project",
+        command: ["opencode"],
+        terminalContext: TerminalContext(
+            clientKind: .kitty,
+            bundleIdentifier: "net.kovidgoyal.kitty",
+            tty: "ttys015",
+            sessionManagerKind: .none,
+            origin: .cli
+        )
+    )
+
+    let merged = detector.mergeGroup([pluginSession, processSession])
+
+    #expect(merged?.status == .awaitingInput)
+    #expect(merged?.pendingInteractionID == "interaction-1")
+    #expect(merged?.terminalContext?.clientKind == .kitty)
+}
+
+@Test func mergeGroupKeepsStatusEvidenceAtomicWhenProviderStateIsAdopted() {
+    let detector = CompositeSessionDetector()
+    let provider = SessionSnapshot(
+        id: "opencode-http-provider",
+        tool: .opencode,
+        pid: 502,
+        status: .idle,
+        source: .sessionFile,
+        statusConfidence: .reliable,
+        statusEvidence: .providerProtocol,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_200),
+        statusSince: Date(timeIntervalSince1970: 1_700_000_200),
+        idleSince: Date(timeIntervalSince1970: 1_700_000_200),
+        cwd: "/Users/test/project",
+        command: ["opencode"],
+        title: "Provider state"
+    )
+    let processFallback = SessionSnapshot(
+        id: "ps-502",
+        tool: .opencode,
+        pid: 502,
+        status: .unknown,
+        source: .processScan,
+        statusConfidence: .unknown,
+        statusEvidence: .processLiveness,
+        startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_210),
+        cwd: "/Users/test/project",
+        command: ["opencode"]
+    )
+
+    let merged = detector.mergeGroup([provider, processFallback])
+
+    #expect(merged?.status == .idle)
+    #expect(merged?.statusConfidence == .reliable)
+    #expect(merged?.statusEvidence == .providerProtocol)
+    #expect(merged?.statusSince == provider.statusSince)
+    #expect(merged?.idleSince == provider.idleSince)
 }
 
 @Test func compositeDetectorReturnsOneSessionForDuplicateLogicalIDAcrossProcesses() async throws {

@@ -27,11 +27,11 @@ VibeBar 是一款轻量级 macOS 菜单栏应用，可实时监控 **Claude Code
 
 - **Claude Code**：推荐安装 VibeBar 插件。
 - **OpenCode**：推荐安装 VibeBar 插件。
-- **Aider**：推荐使用 `vibebar` 包装器，并可选择使用 `vibebar notify` 获得更好的等待输入信号。
-- **Gemini CLI**：推荐使用 `vibebar` 包装器。在无头/提示模式下，包装器会自动启用 `--output-format stream-json`（除非已手动设置）。
+- **Aider**：仅支持进程发现和完成通知，不提供可靠的权限审批或问题回答状态。
+- **Gemini CLI**：普通 CLI 使用 hooks 做生命周期监控；需要可靠权限选择时使用 VibeBar 托管的 ACP 模式。当前不承诺通过 ACP 回答 Gemini `ask_user`。
 - **GitHub Copilot**：推荐安装 VibeBar Hooks 插件，在 **设置 → 插件 → GitHub Copilot → 安装** 中操作。VibeBar 会自动将 `.github/hooks/hooks.json` 部署到当前所有运行中的 Copilot 会话项目目录。安装后新打开的项目需再次点击**安装**，或手动复制 hooks 文件。
 - **Pi / Oh My Pi**：推荐在 CLI 设置中安装受管扩展。安装后直接运行 `pi` / `omp` 即可实时上报会话状态，无需 wrapper。Oh My Pi 的安装会同步默认 profile 与安装时已存在的命名 profile——新建 profile 后请再次点击**更新**。未安装扩展时回退到进程扫描。
-- **Codex**：推荐使用 `vibebar` 包装器，因为 Codex 目前没有插件体系。
+- **Codex**：普通 CLI 使用 hooks、session file 和进程发现；可选启用 VibeBar 托管的 app-server 模式，以获得结构化状态与审批请求。
 - `vibebar` 包装器支持 `claude` / `codex` / `opencode` / `aider` / `gemini` / `copilot`，但插件集成仍是首选方式（如可用）。
 
 ## 功能特性
@@ -39,10 +39,11 @@ VibeBar 是一款轻量级 macOS 菜单栏应用，可实时监控 **Claude Code
 - 菜单栏实时显示多个会话和工具的运行状态。
 - 支持在带刘海的 MacBook 屏幕上启用刘海展示模式，在刘海右侧延展出一块黑色图标区；当前主屏不支持时会自动回退为普通菜单栏入口。
 - 会话状态：`running`（运行中）、`awaiting_input`（等待输入）、`idle`（空闲）、`stopped`（已停止）、`unknown`（未知）。
-- 三路数据通道保障可靠性：
-  - PTY 包装器（`vibebar`）
-  - 本地插件事件，通过 `vibebar-agent` 传递
-  - `ps` 进程扫描兜底
+- 状态来源会标注可信度：provider API / runtime event 为可靠来源，transcript 为推断来源，process scan 只表示进程存活，状态可能未知。
+- 多种数据通道按能力降级：
+  - provider-native HTTP/SSE、JSON-RPC 或 ACP
+  - 本地插件与 hooks，通过 `vibebar-agent` 传递
+  - transcript、数据库和 `ps` 进程发现兜底
 - 应用内管理 Claude Code、OpenCode、GitHub Copilot 和 Pi / Oh My Pi 插件（安装、卸载、更新）。
 - 应用内管理 `vibebar` 包装器命令。
 - 多种图标样式、配色主题，支持开机启动和自动更新检查。
@@ -86,11 +87,12 @@ VibeBar 可以追踪支持的人工智能工具的 Token 使用量，并提供�
 
 ## 会话检测原理
 
-VibeBar 融合三路数据：
+VibeBar 按来源强度融合数据：
 
-1. `vibebar` PTY 包装器：高精度的交互状态采集。
-2. `vibebar-agent` Socket 事件：插件生命周期与状态上报。
-3. `ps` 扫描兜底：在前两路数据缺失时，通过进程发现会话。
+1. provider-native API / RPC：提供结构化状态和交互请求。
+2. `vibebar-agent` Socket 事件：插件、hooks 和扩展生命周期上报。
+3. transcript / SQLite：用于恢复元数据和推断活动状态。
+4. `ps` 扫描兜底：只用于发现 PID、cwd、终端上下文和进程存活。
 
 工具级别的状态优先级：
 
@@ -258,10 +260,11 @@ swift run vibebar-agent --print-socket-path
 
 ## 已知局限
 
-- 未安装插件时，「等待输入」状态的检测依赖启发式规则，准确度有限。
-- Codex 目前暂无插件事件通道。
-- Aider 目前暂无原生插件事件通道；使用 `vibebar notify` 通过 `--notifications-command` 可获得更好的等待输入检测。
-- Gemini CLI 转录解析仅作为辅助；它增强 hooks/进程检测，不应被视为主要实时数据源。
+- 未安装 provider-native 集成时，transcript 状态属于推断结果，可能显示为未知，不会伪装成可靠的等待输入。
+- Codex hooks 适合附加监控；完整状态与审批控制需要启用 VibeBar 托管的 app-server 模式。
+- Aider 没有稳定的外部控制协议，VibeBar 只提供进程发现和完成通知。
+- Gemini CLI 普通 hooks 不能回答 `ask_user`；ACP 托管模式当前只提供权限选项控制。
+- Claude Code 和 GitHub Copilot 的完整 SDK 托管模式需要额外 runtime，当前版本不自动安装或接管会话。
 - GitHub Copilot Hooks 是 per-repo 的：每个项目的 `.github/hooks/` 目录下需有 `hooks.json`。VibeBar 在点击**安装**时会自动部署，但安装后新打开的项目需再次点击**安装**，或手动复制该文件。
 - 自动化测试覆盖还比较薄弱。
 

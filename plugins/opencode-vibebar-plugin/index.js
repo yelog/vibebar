@@ -381,6 +381,10 @@ export async function createPluginRuntime(ctx = {}, hooks = {}) {
     return event?.properties?.sessionID || event?.properties?.session?.id;
   }
 
+  function interactionSessionID(interaction) {
+    return interaction?.transport_context?.opencode_session_id;
+  }
+
   function eventRequestID(properties = {}) {
     return properties.requestID || properties.permissionID || properties.id;
   }
@@ -726,6 +730,21 @@ export async function createPluginRuntime(ctx = {}, hooks = {}) {
     return markInteractionResolved(makeInteractionID(requestID));
   }
 
+  async function resolveInteractionsForSession(sessionID) {
+    if (!sessionID) return false;
+
+    const matches = [activeInteraction, ...interactionQueue].filter(
+      (item) => interactionSessionID(item?.interaction) === sessionID,
+    );
+    let resolved = false;
+    for (const item of matches) {
+      if (!markInteractionResolved(item.interaction.id)) continue;
+      resolved = true;
+      await acknowledgeResolvedInteraction(item.requestID);
+    }
+    return resolved;
+  }
+
   function requestPermissionDecision(requestID, interaction) {
     enqueueInteraction(requestID, interaction, replyPermission);
   }
@@ -830,6 +849,7 @@ export async function createPluginRuntime(ctx = {}, hooks = {}) {
             if (finish === "tool-calls") {
               return;
             }
+            await resolveInteractionsForSession(opencodeSessionID(event));
             if (hasPendingInteractions()) {
               await emitStatusChanged("awaiting_input");
               return;

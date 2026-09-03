@@ -385,40 +385,22 @@ public enum DetectorSupport {
         }
     }
 
-    private final class ProcessOutputBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value: Data?
-
-        func set(_ data: Data) {
-            lock.lock()
-            value = data
-            lock.unlock()
-        }
-
-        func get() -> Data? {
-            lock.lock()
-            let data = value
-            lock.unlock()
-            return data
-        }
-    }
-
     private final class ProcessExecution: @unchecked Sendable {
         private let process: Process
-        private var readFD: Int32
-        private var writeFD: Int32
+        private let outputURL: URL
+        private var outputHandle: FileHandle?
         private let terminationSemaphore = DispatchSemaphore(value: 0)
 
         init(executablePath: String, arguments: [String]) {
-            var fds: [Int32] = [0, 0]
-            _ = pipe(&fds)
-            readFD = fds[0]
-            writeFD = fds[1]
+            outputURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("vibebar-process-\(UUID().uuidString)", isDirectory: false)
+            FileManager.default.createFile(atPath: outputURL.path, contents: nil)
 
             process = Process()
             process.executableURL = URL(fileURLWithPath: executablePath)
             process.arguments = arguments
-            process.standardOutput = FileHandle(fileDescriptor: fds[1], closeOnDealloc: false)
+            outputHandle = try? FileHandle(forWritingTo: outputURL)
+            process.standardOutput = outputHandle
             process.standardError = FileHandle.nullDevice
             process.terminationHandler = { [terminationSemaphore] _ in
                 terminationSemaphore.signal()
@@ -431,45 +413,21 @@ public enum DetectorSupport {
 
         func run() throws {
             try process.run()
-            // 父进程释放写端副本；子进程退出后 reader 才能读到 EOF。
-            close(writeFD)
-            writeFD = -1
         }
 
-        /// 用 POSIX read 读取 stdout：超时路径从其他线程关闭 fd 时，
-        /// 阻塞中的 read 只会返回错误，不会像 NSFileHandle 那样抛异常。
-        func readOutput(into output: ProcessOutputBox) {
-            let fd = dup(readFD)
-            guard fd >= 0 else {
-                output.set(Data())
-                return
-            }
-            defer { close(fd) }
-
-            var data = Data()
-            var buffer = [UInt8](repeating: 0, count: 8192)
-            while true {
-                let count = read(fd, &buffer, buffer.count)
-                if count <= 0 { break }
-                data.append(buffer, count: count)
-            }
-            output.set(data)
+        func readOutput() -> Data {
+            try? outputHandle?.synchronize()
+            try? outputHandle?.close()
+            outputHandle = nil
+            let data = (try? Data(contentsOf: outputURL)) ?? Data()
+            try? FileManager.default.removeItem(at: outputURL)
+            return data
         }
 
-        /// 关闭读取端，让阻塞中的 reader 立即返回（关闭任一引用同一
-        /// file description 的 fd 都会让阻塞的 read 以错误退出）。
         func closeOutput() {
-            if readFD >= 0 {
-                close(readFD)
-                readFD = -1
-            }
-        }
-
-        func closeWriteEnd() {
-            if writeFD >= 0 {
-                close(writeFD)
-                writeFD = -1
-            }
+            try? outputHandle?.close()
+            outputHandle = nil
+            try? FileManager.default.removeItem(at: outputURL)
         }
 
         func waitForTermination(timeout: TimeInterval) -> Bool {
@@ -497,34 +455,20 @@ public enum DetectorSupport {
             try execution.run()
         } catch {
             execution.closeOutput()
-            execution.closeWriteEnd()
             return nil
         }
 
-        let output = ProcessOutputBox()
-        let readSemaphore = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .utility).async {
-            execution.readOutput(into: output)
-            readSemaphore.signal()
-        }
-
-        // 成功路径：stdout 读到 EOF 表示所有写端都已关闭，子进程必然已退出。
-        guard readSemaphore.wait(timeout: .now() + timeout) == .success else {
-            // 超时路径：先 SIGTERM，宽限期后 SIGKILL，并关闭读端保证 reader 收敛，
-            // 不依赖 waitUntilExit()，避免阻塞线程被永久占用。
+        if !execution.waitForTermination(timeout: timeout) {
             execution.terminate()
-            if !execution.waitForTermination(timeout: 0.5) {
+            if !execution.waitForTermination(timeout: 0.1) {
                 execution.kill()
-                _ = execution.waitForTermination(timeout: 0.5)
+                _ = execution.waitForTermination(timeout: 0.1)
             }
             execution.closeOutput()
-            _ = readSemaphore.wait(timeout: .now() + 1.0)
             return nil
         }
 
-        _ = execution.waitForTermination(timeout: timeout)
-        execution.closeOutput()
-        return output.get()
+        return execution.readOutput()
     }
 
     /// Find the TCP port that `pid` is listening on using `lsof`.

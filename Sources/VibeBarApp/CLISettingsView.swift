@@ -598,6 +598,10 @@ struct CLISettingsView: View {
 
                 // Detection Methods Section with integrated plugin
                 detectionMethodsSectionWithPlugin(for: tool)
+
+                if tool == .codex {
+                    managedModeSection
+                }
             } else {
                 // Disabled state
                 Text("此 CLI 检测已禁用")
@@ -737,6 +741,23 @@ struct CLISettingsView: View {
                 manager.setDetectionMethod(tool, method: method, enabled: enabled)
             }
         )
+    }
+
+    private var managedModeSection: some View {
+        SettingsSection(title: l10n.string(.cliManagedMode)) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(
+                    l10n.string(.cliManagedMode),
+                    isOn: Binding(
+                        get: { manager.isManagedModeEnabled(.codex) },
+                        set: { manager.setManagedModeEnabled(.codex, enabled: $0) }
+                    )
+                )
+                Text(l10n.string(.cliManagedModeDesc))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: - Wrapper Command Section

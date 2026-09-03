@@ -340,6 +340,46 @@ test("pending question stays awaiting_input during assistant, user, and session 
   );
 });
 
+test("same-session assistant completion resolves a terminal-answered question", async () => {
+  const fixture = await makeFixture();
+
+  await fixture.plugin.event(questionAskedEvent());
+  fixture.events.length = 0;
+  await fixture.plugin.event({
+    event: {
+      type: "message.updated",
+      properties: {
+        sessionID: "ses_123",
+        info: { id: "assistant-msg", role: "assistant", finish: "stop" },
+      },
+    },
+  });
+
+  assert.deepEqual(fixture.interactionResponses, [
+    { rawRequestID: "que_123", decision: undefined },
+  ]);
+  assert.deepEqual(statusSequence(fixture.events), ["idle"]);
+});
+
+test("another session completion does not resolve a pending question", async () => {
+  const fixture = await makeFixture();
+
+  await fixture.plugin.event(questionAskedEvent());
+  fixture.events.length = 0;
+  await fixture.plugin.event({
+    event: {
+      type: "message.updated",
+      properties: {
+        sessionID: "ses_other",
+        info: { id: "assistant-msg", role: "assistant", finish: "stop" },
+      },
+    },
+  });
+
+  assert.deepEqual(fixture.interactionResponses, []);
+  assert.deepEqual(statusSequence(fixture.events), ["awaiting_input"]);
+});
+
 test("question.replied clears pending question and emits running", async () => {
   const fixture = await makeFixture();
 

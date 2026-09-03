@@ -342,6 +342,58 @@ import VibeBarCore
 }
 
 @MainActor
+@Test func interactionActionsAreHiddenWithoutReplyTransport() {
+    let interaction = PendingInteraction(
+        id: "unsupported-interaction",
+        sessionID: "gemini-session",
+        tool: .gemini,
+        kind: .permission,
+        message: "需要确认",
+        options: [InteractionOption(id: "allow", label: "允许")],
+        requestedAt: Date(),
+        transportContext: ["source": "gemini-hook"]
+    )
+
+    #expect(SessionDisplayFormatter.interactionActions(for: interaction).isEmpty)
+}
+
+@MainActor
+@Test func secondaryTextDisclosesInferredStatus() {
+    let session = SessionSnapshot(
+        id: "inferred-session",
+        tool: .gemini,
+        pid: 1,
+        status: .idle,
+        source: .transcriptFile,
+        statusConfidence: .inferred,
+        statusEvidence: .transcriptActivity,
+        startedAt: Date(),
+        updatedAt: Date(),
+        command: ["gemini"],
+        title: "Gemini"
+    )
+
+    let text = SessionDisplayFormatter.secondaryText(for: session, context: .flat)
+    #expect(text?.hasSuffix(L10n.shared.string(.stateInferredSuffix)) == true)
+}
+
+@MainActor
+@Test func secondaryTextUsesNeutralDetailForUnknownStatus() {
+    let session = SessionSnapshot(
+        id: "unknown-session",
+        tool: .aider,
+        pid: 1,
+        status: .unknown,
+        source: .processScan,
+        startedAt: Date(),
+        updatedAt: Date(),
+        command: ["aider"]
+    )
+
+    #expect(SessionDisplayFormatter.secondaryText(for: session, context: .flat) == L10n.shared.string(.stateUnknownDetail))
+}
+
+@MainActor
 @Test func planReviewKeepsContinueAndDenyActions() {
     let interaction = PendingInteraction(
         id: "codex-plan",

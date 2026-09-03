@@ -179,8 +179,24 @@ public enum SessionSource: String, Codable, Sendable {
     case wrapper
     case processScan = "process_scan"
     case plugin
+    case httpAPI = "http_api"
     case transcriptFile = "transcript_file"
     case sessionFile = "session_file"
+}
+
+public enum StatusConfidence: String, Codable, Sendable {
+    case reliable
+    case inferred
+    case unknown
+}
+
+public enum StatusEvidence: String, Codable, Sendable {
+    case providerProtocol = "provider_protocol"
+    case runtimeEvent = "runtime_event"
+    case persistedRuntimeEvent = "persisted_runtime_event"
+    case transcriptActivity = "transcript_activity"
+    case processLiveness = "process_liveness"
+    case unknown
 }
 
 public enum TerminalClientKind: String, Codable, CaseIterable, Sendable {
@@ -564,6 +580,9 @@ public struct SessionSnapshot: Codable, Identifiable, Sendable {
     public var parentPID: Int32?
     public var status: ToolActivityState
     public var source: SessionSource
+    public var statusConfidence: StatusConfidence
+    public var statusEvidence: StatusEvidence
+    public var capabilities: Set<AgentCapability>
     public var startedAt: Date
     public var updatedAt: Date
     public var statusSince: Date?
@@ -588,6 +607,9 @@ public struct SessionSnapshot: Codable, Identifiable, Sendable {
         parentPID: Int32? = nil,
         status: ToolActivityState,
         source: SessionSource,
+        statusConfidence: StatusConfidence? = nil,
+        statusEvidence: StatusEvidence? = nil,
+        capabilities: Set<AgentCapability>? = nil,
         startedAt: Date,
         updatedAt: Date,
         statusSince: Date? = nil,
@@ -611,6 +633,9 @@ public struct SessionSnapshot: Codable, Identifiable, Sendable {
         self.parentPID = parentPID
         self.status = status
         self.source = source
+        self.statusConfidence = statusConfidence ?? Self.defaultStatusConfidence(source: source, id: id)
+        self.statusEvidence = statusEvidence ?? Self.defaultStatusEvidence(source: source, id: id)
+        self.capabilities = capabilities ?? AgentCapabilityResolver.capabilities(for: source, tool: tool)
         self.startedAt = startedAt
         self.updatedAt = updatedAt
         self.statusSince = statusSince
@@ -627,6 +652,120 @@ public struct SessionSnapshot: Codable, Identifiable, Sendable {
         self.runningSummary = runningSummary
         self.pendingInteractionID = pendingInteractionID
         self.terminalContext = terminalContext
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, tool, pid
+        case parentPID
+        case status, source
+        case statusConfidence
+        case statusEvidence
+        case capabilities
+        case startedAt
+        case updatedAt
+        case statusSince
+        case idleSince
+        case lastOutputAt
+        case lastInputAt
+        case cwd, command, notes, title
+        case titleSource
+        case currentTask
+        case lastUserMessage
+        case runningSummary
+        case pendingInteractionID
+        case terminalContext
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(String.self, forKey: .id)
+        let source = try container.decode(SessionSource.self, forKey: .source)
+        self.init(
+            id: id,
+            tool: try container.decode(ToolKind.self, forKey: .tool),
+            pid: try container.decode(Int32.self, forKey: .pid),
+            parentPID: try container.decodeIfPresent(Int32.self, forKey: .parentPID),
+            status: try container.decode(ToolActivityState.self, forKey: .status),
+            source: source,
+            statusConfidence: try container.decodeIfPresent(StatusConfidence.self, forKey: .statusConfidence),
+            statusEvidence: try container.decodeIfPresent(StatusEvidence.self, forKey: .statusEvidence),
+            capabilities: try container.decodeIfPresent(Set<AgentCapability>.self, forKey: .capabilities),
+            startedAt: try container.decode(Date.self, forKey: .startedAt),
+            updatedAt: try container.decode(Date.self, forKey: .updatedAt),
+            statusSince: try container.decodeIfPresent(Date.self, forKey: .statusSince),
+            idleSince: try container.decodeIfPresent(Date.self, forKey: .idleSince),
+            lastOutputAt: try container.decodeIfPresent(Date.self, forKey: .lastOutputAt),
+            lastInputAt: try container.decodeIfPresent(Date.self, forKey: .lastInputAt),
+            cwd: try container.decodeIfPresent(String.self, forKey: .cwd),
+            command: try container.decode([String].self, forKey: .command),
+            notes: try container.decodeIfPresent(String.self, forKey: .notes),
+            title: try container.decodeIfPresent(String.self, forKey: .title),
+            titleSource: try container.decodeIfPresent(SessionTitleSource.self, forKey: .titleSource),
+            currentTask: try container.decodeIfPresent(String.self, forKey: .currentTask),
+            lastUserMessage: try container.decodeIfPresent(String.self, forKey: .lastUserMessage),
+            runningSummary: try container.decodeIfPresent(String.self, forKey: .runningSummary),
+            pendingInteractionID: try container.decodeIfPresent(String.self, forKey: .pendingInteractionID),
+            terminalContext: try container.decodeIfPresent(TerminalContext.self, forKey: .terminalContext)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(tool, forKey: .tool)
+        try container.encode(pid, forKey: .pid)
+        try container.encodeIfPresent(parentPID, forKey: .parentPID)
+        try container.encode(status, forKey: .status)
+        try container.encode(source, forKey: .source)
+        try container.encode(statusConfidence, forKey: .statusConfidence)
+        try container.encode(statusEvidence, forKey: .statusEvidence)
+        try container.encode(capabilities, forKey: .capabilities)
+        try container.encode(startedAt, forKey: .startedAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encodeIfPresent(statusSince, forKey: .statusSince)
+        try container.encodeIfPresent(idleSince, forKey: .idleSince)
+        try container.encodeIfPresent(lastOutputAt, forKey: .lastOutputAt)
+        try container.encodeIfPresent(lastInputAt, forKey: .lastInputAt)
+        try container.encodeIfPresent(cwd, forKey: .cwd)
+        try container.encode(command, forKey: .command)
+        try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encodeIfPresent(titleSource, forKey: .titleSource)
+        try container.encodeIfPresent(currentTask, forKey: .currentTask)
+        try container.encodeIfPresent(lastUserMessage, forKey: .lastUserMessage)
+        try container.encodeIfPresent(runningSummary, forKey: .runningSummary)
+        try container.encodeIfPresent(pendingInteractionID, forKey: .pendingInteractionID)
+        try container.encodeIfPresent(terminalContext, forKey: .terminalContext)
+    }
+
+    private static func defaultStatusConfidence(source: SessionSource, id: String) -> StatusConfidence {
+        switch source {
+        case .plugin:
+            return .reliable
+        case .httpAPI:
+            return .reliable
+        case .processScan:
+            return .unknown
+        case .transcriptFile, .sessionFile, .wrapper:
+            return id.hasPrefix("opencode-http-") ? .reliable : .inferred
+        }
+    }
+
+    private static func defaultStatusEvidence(source: SessionSource, id: String) -> StatusEvidence {
+        switch source {
+        case .plugin:
+            return .runtimeEvent
+        case .httpAPI:
+            return .providerProtocol
+        case .processScan:
+            return .processLiveness
+        case .transcriptFile:
+            return .transcriptActivity
+        case .sessionFile:
+            return id.hasPrefix("opencode-http-") ? .providerProtocol : .persistedRuntimeEvent
+        case .wrapper:
+            return .runtimeEvent
+        }
     }
 
     public var currentStatusSince: Date {

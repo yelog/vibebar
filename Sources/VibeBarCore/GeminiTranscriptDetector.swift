@@ -320,8 +320,6 @@ public struct GeminiTranscriptDetector: AgentDetector {
             status = .running
         } else if let freshest, now.timeIntervalSince(freshest) < 2.5 {
             status = .running
-        } else if raw.lastType == "user" {
-            status = .awaitingInput
         } else {
             status = .idle
         }

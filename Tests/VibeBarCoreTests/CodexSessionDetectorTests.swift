@@ -3,6 +3,88 @@ import SQLite3
 import Testing
 @testable import VibeBarCore
 
+@Test func codexProcessDetectionRejectsCodexFrameworkCrashpadHelpers() {
+    let crashpad = DetectorSupport.ProcEntry(
+        pid: 47311,
+        ppid: 1,
+        tty: nil,
+        state: "S",
+        cpu: 0,
+        elapsedSeconds: 100_000,
+        command: "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/browser_crashpad_handler",
+        args: "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/browser_crashpad_handler --database=/Users/test/Library/Application Support/Codex/Crashpad"
+    )
+
+    #expect(!CodexSessionDetector.isCodexAgentProcess(crashpad))
+}
+
+@Test func codexProcessDetectionAcceptsBinaryAndRuntimeWrapper() {
+    let direct = DetectorSupport.ProcEntry(
+        pid: 1,
+        ppid: 0,
+        tty: nil,
+        state: "S",
+        cpu: 0,
+        elapsedSeconds: 1,
+        command: "/opt/homebrew/bin/codex",
+        args: "codex --model gpt-5"
+    )
+    let wrapped = DetectorSupport.ProcEntry(
+        pid: 2,
+        ppid: 0,
+        tty: nil,
+        state: "S",
+        cpu: 0,
+        elapsedSeconds: 1,
+        command: "/usr/bin/env",
+        args: "/usr/bin/env codex --model gpt-5"
+    )
+
+    #expect(CodexSessionDetector.isCodexAgentProcess(direct))
+    #expect(CodexSessionDetector.isCodexAgentProcess(wrapped))
+}
+
+@Test func codexSessionDetectorDoesNotRestoreThreadForCrashpadHelper() async throws {
+    let fixture = try makeCodexFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.baseURL) }
+
+    let sessionID = "019d5000-crash-7aaa-8aaa-aaaaaaaaaaaa"
+    try fixture.writeSessionIndex(
+        """
+        {"id":"\(sessionID)","thread_name":"历史桌面会话","updated_at":"2026-04-03T12:00:00Z"}
+        """
+    )
+    try fixture.writeRollout(
+        id: sessionID,
+        content: """
+        {"timestamp":"2026-04-03T12:00:00Z","type":"session_meta","payload":{"id":"\(sessionID)","timestamp":"2026-04-03T12:00:00Z","cwd":"/","originator":"Codex Desktop","source":"vscode"}}
+        """
+    )
+
+    let detector = CodexSessionDetector(
+        baseDirectory: fixture.baseURL,
+        environmentProvider: { _ in ["CODEX_THREAD_ID": sessionID] },
+        cwdProvider: { _ in [47311: "/"] }
+    )
+    let sessions = await detector.detectSessions(
+        context: DetectorSupport.DetectionContext(processes: [
+            DetectorSupport.ProcEntry(
+                pid: 47311,
+                ppid: 1,
+                tty: nil,
+                state: "S",
+                cpu: 0,
+                elapsedSeconds: 100_000,
+                command: "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/browser_crashpad_handler",
+                args: "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Helpers/browser_crashpad_handler --database=/Users/test/Library/Application Support/Codex/Crashpad"
+            ),
+        ]),
+        now: try #require(DetectorSupport.parseISO8601("2026-04-04T12:00:00Z"))
+    )
+
+    #expect(sessions.isEmpty)
+}
+
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 @Test func codexSessionDetectorParsesRecentSessionIndexAndRollout() async throws {

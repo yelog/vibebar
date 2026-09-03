@@ -285,6 +285,9 @@ public struct CompositeSessionDetector: AgentDetector {
             if session.source == .plugin {
                 return 6
             }
+            if session.source == .httpAPI {
+                return 5
+            }
             if session.id.hasPrefix("opencode-http-") {
                 return 5
             }

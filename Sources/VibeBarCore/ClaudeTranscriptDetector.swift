@@ -522,8 +522,6 @@ public struct ClaudeTranscriptDetector: AgentDetector {
         let status: ToolActivityState
         if let freshest, now.timeIntervalSince(freshest) < 2.5 {
             status = .running
-        } else if raw.lastMessageType == "user" {
-            status = .awaitingInput
         } else {
             status = .idle
         }

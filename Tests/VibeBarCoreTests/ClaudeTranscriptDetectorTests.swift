@@ -161,6 +161,42 @@ import Testing
     #expect(session.idleSince == DetectorSupport.parseISO8601("2026-04-20T10:00:02Z"))
 }
 
+@Test func claudeTranscriptDetectorDoesNotTreatOldUserTranscriptAsAwaitingInput() async throws {
+    let fixture = try makeClaudeFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.claudeHome) }
+
+    let cwd = "/tmp/claude-old-user-project"
+    let sessionID = "session-old-user"
+    try fixture.writeSessionMeta(pid: 991, sessionID: sessionID)
+    try fixture.writeTranscript(
+        cwd: cwd,
+        sessionFileName: "\(sessionID).jsonl",
+        lines: [
+            #"{"type":"user","timestamp":"2026-04-20T10:00:00Z","message":{"role":"user","content":"继续处理"}}"#,
+        ]
+    )
+
+    let detector = ClaudeTranscriptDetector(claudeHome: fixture.claudeHome)
+    let sessions = await detector.detectSessions(
+        context: DetectorSupport.DetectionContext(processes: [
+            DetectorSupport.ProcEntry(
+                pid: 991,
+                ppid: 1,
+                tty: nil,
+                state: "S",
+                cpu: 0,
+                elapsedSeconds: 60,
+                command: "claude",
+                args: "claude"
+            ),
+        ]),
+        cwdByPID: [991: cwd],
+        now: try #require(DetectorSupport.parseISO8601("2026-04-20T10:01:00Z"))
+    )
+
+    #expect(sessions.first?.status == .idle)
+}
+
 @Test func claudeTranscriptDetectorParsesUnchangedTranscriptOnlyOnce() async throws {
     let diagnostics = EnergyDiagnostics()
 

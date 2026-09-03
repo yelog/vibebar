@@ -8,6 +8,8 @@ public extension Notification.Name {
     ///   - "tool": ToolKind
     ///   - "isEnabled": Bool
     static let cliToolEnabledChanged = Notification.Name("VibeBar.cliToolEnabledChanged")
+    /// Posted when a tool's managed-session mode changes.
+    static let cliManagedModeChanged = Notification.Name("VibeBar.cliManagedModeChanged")
 }
 
 // MARK: - Detection Method Preference
@@ -63,17 +65,39 @@ public struct CLIToolConfiguration: Codable, Sendable {
     public var isEnabled: Bool
     public var enabledDetectionMethods: [DetectionMethodPreference]
     public var pluginEnabled: Bool
+    public var managedModeEnabled: Bool
 
     public init(
         tool: ToolKind,
         isEnabled: Bool = true,
         enabledDetectionMethods: [DetectionMethodPreference]? = nil,
-        pluginEnabled: Bool = false
+        pluginEnabled: Bool = false,
+        managedModeEnabled: Bool = false
     ) {
         self.tool = tool
         self.isEnabled = isEnabled
         self.enabledDetectionMethods = enabledDetectionMethods ?? Self.defaultMethods(for: tool)
         self.pluginEnabled = pluginEnabled
+        self.managedModeEnabled = managedModeEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tool
+        case isEnabled = "is_enabled"
+        case enabledDetectionMethods = "enabled_detection_methods"
+        case pluginEnabled = "plugin_enabled"
+        case managedModeEnabled = "managed_mode_enabled"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            tool: try container.decode(ToolKind.self, forKey: .tool),
+            isEnabled: try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
+            enabledDetectionMethods: try container.decodeIfPresent([DetectionMethodPreference].self, forKey: .enabledDetectionMethods),
+            pluginEnabled: try container.decodeIfPresent(Bool.self, forKey: .pluginEnabled) ?? false,
+            managedModeEnabled: try container.decodeIfPresent(Bool.self, forKey: .managedModeEnabled) ?? false
+        )
     }
 
     /// Returns the default detection methods for a tool
@@ -222,6 +246,24 @@ public final class CLISettingsManager: ObservableObject {
         var config = configuration(for: tool)
         config.pluginEnabled = enabled
         configurations[tool] = config
+    }
+
+    public func isManagedModeEnabled(_ tool: ToolKind) -> Bool {
+        configuration(for: tool).managedModeEnabled
+    }
+
+    public func setManagedModeEnabled(_ tool: ToolKind, enabled: Bool) {
+        var config = configuration(for: tool)
+        let wasEnabled = config.managedModeEnabled
+        config.managedModeEnabled = enabled
+        configurations[tool] = config
+        if wasEnabled != enabled {
+            NotificationCenter.default.post(
+                name: .cliManagedModeChanged,
+                object: self,
+                userInfo: ["tool": tool, "isEnabled": enabled]
+            )
+        }
     }
 
     // MARK: - Tool Information

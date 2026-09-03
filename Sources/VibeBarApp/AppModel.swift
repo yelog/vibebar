@@ -100,6 +100,7 @@ final class MonitorViewModel: ObservableObject {
 
     private let store = SessionFileStore()
     private let pluginDetector = PluginDetector()
+    private let managedAgentController = ManagedAgentController.shared
 
     private var timer: Timer?
     private var cleanupTimer: Timer?
@@ -141,9 +142,13 @@ final class MonitorViewModel: ObservableObject {
         }
         checkToolInstallStatusNow()
         setupToolEnabledObserver()
+        setupManagedModeObserver()
         setupWakeObserver()
         setupDirectoryWatchers()
         updateTranscriptWatcher()
+        managedAgentController.startConfiguredSessions { [weak self] in
+            self?.refreshCoordinator?.requestEvent()
+        }
     }
 
     // MARK: - Pause/Resume
@@ -317,6 +322,28 @@ final class MonitorViewModel: ObservableObject {
                     self.updateTranscriptWatcher()
                     self.clearSessions(for: tool)
                 }
+            }
+        }
+    }
+
+    private func setupManagedModeObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .cliManagedModeChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let tool = notification.userInfo?["tool"] as? ToolKind
+            let isEnabled = notification.userInfo?["isEnabled"] as? Bool ?? false
+            MainActor.assumeIsolated {
+                guard let self, tool == .codex else { return }
+                if isEnabled {
+                    self.managedAgentController.startConfiguredSessions { [weak self] in
+                        self?.refreshCoordinator?.requestEvent()
+                    }
+                } else {
+                    self.managedAgentController.stopCodex()
+                }
+                self.refreshCoordinator?.requestEvent()
             }
         }
     }
@@ -1312,19 +1339,9 @@ final class MonitorViewModel: ObservableObject {
             merged.lastInputAt = detectedSession.lastInputAt
         }
         if shouldAdoptOpenCodeDetectedResumeStatus(merged: merged, detected: detectedSession) {
-            merged.status = detectedSession.status
+            adoptStatusGroup(from: detectedSession, into: &merged)
             merged.pendingInteractionID = nil
             merged.updatedAt = max(merged.updatedAt, detectedSession.updatedAt)
-            merged.statusSince = detectedSession.statusSince ?? detectedSession.updatedAt
-            switch detectedSession.status {
-            case .running:
-                merged.lastOutputAt = max(merged.lastOutputAt ?? detectedSession.updatedAt, detectedSession.updatedAt)
-                merged.idleSince = nil
-            case .idle:
-                merged.idleSince = detectedSession.idleSince ?? detectedSession.updatedAt
-            case .completed, .awaitingInput, .unknown:
-                break
-            }
         }
         if !protectClaudePluginStatusFields, merged.status == detectedSession.status {
             if shouldPreferDetectedCodexStatusAnchor(
@@ -1363,6 +1380,22 @@ final class MonitorViewModel: ObservableObject {
         )
 
         return merged
+    }
+
+    private nonisolated static func adoptStatusGroup(
+        from detected: SessionSnapshot,
+        into merged: inout SessionSnapshot
+    ) {
+        merged.status = detected.status
+        merged.statusSince = detected.statusSince ?? detected.updatedAt
+        merged.idleSince = detected.status == .idle
+            ? (detected.idleSince ?? detected.updatedAt)
+            : nil
+        merged.lastOutputAt = detected.lastOutputAt
+        merged.lastInputAt = detected.lastInputAt
+        merged.statusConfidence = detected.statusConfidence
+        merged.statusEvidence = detected.statusEvidence
+        merged.capabilities = detected.capabilities
     }
 
     nonisolated private static func shouldPreferDetectedCodexStatusAnchor(
@@ -1681,9 +1714,7 @@ final class MonitorViewModel: ObservableObject {
                 now: now,
                 staleTTL: pluginStaleTTL
             ) {
-                merged.status = .idle
-                merged.statusSince = detectedSession.statusSince ?? detectedSession.updatedAt
-                merged.idleSince = detectedSession.idleSince ?? detectedSession.updatedAt
+                adoptStatusGroup(from: detectedSession, into: &merged)
                 merged.pendingInteractionID = nil
                 merged.updatedAt = max(merged.updatedAt, detectedSession.updatedAt)
             }
@@ -1750,6 +1781,8 @@ final class MonitorViewModel: ObservableObject {
     nonisolated static func fileSessionPriority(_ session: SessionSnapshot) -> Int {
         switch session.source {
         case .plugin:
+            return 3
+        case .httpAPI:
             return 3
         case .wrapper:
             return 2

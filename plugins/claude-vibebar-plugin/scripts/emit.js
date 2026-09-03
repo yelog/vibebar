@@ -265,6 +265,7 @@ function buildPermissionInteraction(payload, sessionID) {
     options: [],
     allows_free_text: false,
     requested_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + INTERACTION_TIMEOUT_MS).toISOString(),
     transport_context: {
       source: "claude-plugin",
       request_kind: "permission",
@@ -322,6 +323,7 @@ function buildElicitationInteraction(payload, sessionID) {
     options: schemaInfo.options,
     allows_free_text: schemaInfo.allowsFreeText,
     requested_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + INTERACTION_TIMEOUT_MS).toISOString(),
     transport_context: {
       source: "claude-plugin",
       request_kind: "elicitation",

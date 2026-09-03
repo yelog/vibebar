@@ -105,7 +105,7 @@ public struct OpenCodeHTTPDetector: AgentDetector {
                         pid: batch.process.pid,
                         parentPID: batch.process.ppid,
                         status: status,
-                        source: .processScan,
+                        source: .httpAPI,
                         startedAt: Date(timeIntervalSince1970: TimeInterval(session.time.created) / 1000),
                         updatedAt: updatedAt,
                         statusSince: statusSince,
@@ -148,7 +148,7 @@ public struct OpenCodeHTTPDetector: AgentDetector {
 
                 let updatedAt = session.timeUpdated ?? Date()
                 let startedAt = session.timeCreated ?? Date()
-                let status: ToolActivityState = session.status ?? (process.cpu >= 0.5 ? .running : .idle)
+                let status: ToolActivityState = session.status ?? .unknown
                 let idleSince = status == .idle ? updatedAt : nil
 
                 results.append(
